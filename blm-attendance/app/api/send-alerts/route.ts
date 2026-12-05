@@ -11,22 +11,27 @@ function escapeXml(unsafe: string) {
 
 async function buildTwiml(params: Promise<{ student: string; cls: string }>) {
   const resolved = await params;
-  const student = decodeURIComponent(resolved.student || 'your ward');
+  const student = decodeURIComponent(resolved.student || 'aapke bache');
   const cls = decodeURIComponent(resolved.cls || '');
   const school = process.env.NEXT_PUBLIC_SCHOOL_NAME || 'B.L.M. Convent School';
 
-  const classPhrase = cls && cls !== 'general' ? ` of class ${escapeXml(cls)}` : '';
-  const message = `Namaste. Urgent attendance alert from ${escapeXml(
+  const classPhrase = cls && cls !== 'general' ? `, class ${escapeXml(cls)},` : '';
+  const message = `Namaste. ${escapeXml(
     school
-  )}. Your ward ${escapeXml(
+  )} se zaroori suchna. Aapke bache ${escapeXml(
     student
-  )}${classPhrase} is absent today. Please contact the school office if you are unaware. Thank you.`;
+  )}${classPhrase} aaj school mein absent hain. Agar aapko iski jaankari nahi hai, toh kripya turant school office mein sampark karein. Dhanyavaad.`;
 
   const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <Response>
-  <Say voice="Polly.Aditi" language="en-IN">${message}</Say>
   <Pause length="1"/>
-  <Say voice="Polly.Aditi" language="en-IN">${message}</Say>
+  <Say voice="Polly.Aditi" language="hi-IN">
+    <prosody rate="92%">${message}</prosody>
+  </Say>
+  <Pause length="1"/>
+  <Say voice="Polly.Aditi" language="hi-IN">
+    <prosody rate="92%">${message}</prosody>
+  </Say>
 </Response>`;
 
   return new NextResponse(xml, {

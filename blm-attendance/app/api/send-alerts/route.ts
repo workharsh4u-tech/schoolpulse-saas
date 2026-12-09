@@ -42,7 +42,6 @@ export async function POST(request: Request) {
       let waStatus = 'Skipped';
       let callStatus = 'Skipped';
 
-      // 1. Send WhatsApp Alert via Meta Cloud API
       if (waToken && waPhoneId && cleanPhone.length >= 10) {
         try {
           const waRes = await fetch(`https://graph.facebook.com/v21.0/${waPhoneId}/messages`, {
@@ -68,7 +67,6 @@ export async function POST(request: Request) {
         }
       }
 
-      // 2. Trigger Automated Voice Call via Twilio
       if (twilioClient && twilioFrom && cleanPhone.length >= 10) {
         try {
           const isLocal = origin.includes('localhost') || origin.includes('127.0.0.1');
@@ -92,7 +90,6 @@ export async function POST(request: Request) {
         }
       }
 
-      // 3. Update Delivery Status in Supabase
       await supabase
         .from('attendance_logs')
         .update({ whatsapp_status: waStatus, call_status: callStatus })

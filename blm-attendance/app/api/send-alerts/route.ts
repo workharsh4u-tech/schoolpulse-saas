@@ -1,58 +1,108 @@
 import { NextResponse } from 'next/server';
+import { createClient } from '@supabase/supabase-js';
+import twilio from 'twilio';
 
-function escapeXml(unsafe: string) {
-  return unsafe
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&apos;');
-}
+const supabase = createClient(
+  process.env.NEXT_PUBLIC_SUPABASE_URL!,
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+);
 
-async function buildTwiml(params: Promise<{ student: string; cls: string }>) {
-  const resolved = await params;
-  const student = decodeURIComponent(resolved.student || 'aapke bache');
-  const cls = decodeURIComponent(resolved.cls || '');
-  const school = process.env.NEXT_PUBLIC_SCHOOL_NAME || 'B.L.M. Convent School';
+export async function POST(request: Request) {
+  try {
+    const body = await request.json();
+    const { absentStudents, date, schoolName } = body;
 
-  const classPhrase = cls && cls !== 'general' ? `, class ${escapeXml(cls)},` : '';
-  const message = `Namaste. ${escapeXml(
-    school
-  )} se zaroori suchna. Aapke bache ${escapeXml(
-    student
-  )}${classPhrase} aaj school mein absent hain. Agar aapko iski jaankari nahi hai, toh kripya turant school office mein sampark karein. Dhanyavaad.`;
+    if (!absentStudents || !Array.isArray(absentStudents) || absentStudents.length === 0) {
+      return NextResponse.json({ success: true, message: 'No absent students to alert' });
+    }
 
-  const xml = `<?xml version="1.0" encoding="UTF-8"?>
-<Response>
-  <Pause length="1"/>
-  <Say voice="Polly.Aditi" language="hi-IN">
-    <prosody rate="92%">${message}</prosody>
-  </Say>
-  <Pause length="1"/>
-  <Say voice="Polly.Aditi" language="hi-IN">
-    <prosody rate="92%">${message}</prosody>
-  </Say>
-</Response>`;
+    const safeSchool = schoolName || process.env.NEXT_PUBLIC_SCHOOL_NAME || 'B.L.M. Convent School';
 
-  return new NextResponse(xml, {
-    status: 200,
-    headers: {
-      'Content-Type': 'text/xml; charset=utf-8',
-      'Cache-Control': 'no-store',
-    },
-  });
-}
+    const rawOrigin =
+      process.env.NEXT_PUBLIC_APP_URL ||
+      request.headers.get('origin') ||
+      (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'http://localhost:3000');
 
-export async function GET(
-  _req: Request,
-  context: { params: Promise<{ student: string; cls: string }> }
-) {
-  return buildTwiml(context.params);
-}
+    const origin = rawOrigin.replace(/\/+$/, '');
 
-export async function POST(
-  _req: Request,
-  context: { params: Promise<{ student: string; cls: string }> }
-) {
-  return buildTwiml(context.params);
+    const accountSid = process.env.TWILIO_ACCOUNT_SID;
+    const authToken = process.env.TWILIO_AUTH_TOKEN;
+    const twilioFrom = process.env.TWILIO_PHONE_NUMBER;
+    const twilioClient =
+      accountSid && authToken && twilioFrom ? twilio(accountSid, authToken) : null;
+
+    const waToken = process.env.WHATSAPP_ACCESS_TOKEN;
+    const waPhoneId = process.env.WHATSAPP_PHONE_NUMBER_ID;
+
+    for (const student of absentStudents) {
+      const cleanPhone = String(student.parent_phone || '').replace(/\D/g, '');
+      const e164Phone = cleanPhone.startsWith('91') ? `+${cleanPhone}` : `+91${cleanPhone}`;
+      const waRecipient = cleanPhone.startsWith('91') ? cleanPhone : `91${cleanPhone}`;
+
+      let waStatus = 'Skipped';
+      let callStatus = 'Skipped';
+
+      // 1. Send WhatsApp Alert via Meta Cloud API
+      if (waToken && waPhoneId && cleanPhone.length >= 10) {
+        try {
+          const waRes = await fetch(`https://graph.facebook.com/v21.0/${waPhoneId}/messages`, {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${waToken}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              messaging_product: 'whatsapp',
+              to: waRecipient,
+              type: 'text',
+              text: {
+                body: `🚨 *Attendance Alert — ${safeSchool}*\n\nDear Parent,\nYour ward *${student.student_name}* (Class: ${student.class_name || 'N/A'}) is marked *ABSENT* today (${date}).\n\nPlease contact the school office if you are unaware.\n\n— *SchoolPulse Automated System*`,
+              },
+            }),
+          });
+
+          const waData = await waRes.json();
+          waStatus = waRes.ok && waData.messages ? 'Sent' : `Failed: ${waData.error?.message || 'API Error'}`;
+        } catch (err) {
+          waStatus = `Failed: ${err instanceof Error ? err.message : 'Network Error'}`;
+        }
+      }
+
+      // 2. Trigger Automated Voice Call via Twilio
+      if (twilioClient && twilioFrom && cleanPhone.length >= 10) {
+        try {
+          const isLocal = origin.includes('localhost') || origin.includes('127.0.0.1');
+          const safeStudentSlug = encodeURIComponent(student.student_name || 'Student');
+          const safeClassSlug = encodeURIComponent(student.class_name || 'general');
+          const twimlUrl = isLocal
+            ? 'http://demo.twilio.com/docs/voice.xml'
+            : `${origin}/api/twiml/${safeStudentSlug}/${safeClassSlug}`;
+
+          const call = await twilioClient.calls.create({
+            url: twimlUrl,
+            to: e164Phone,
+            from: twilioFrom,
+          });
+
+          callStatus = call.sid ? 'Initiated' : 'Failed';
+        } catch (err) {
+          const errMsg = err instanceof Error ? err.message : 'Call Error';
+          console.error('TWILIO CALL ERROR:', errMsg);
+          callStatus = `Failed: ${errMsg}`;
+        }
+      }
+
+      // 3. Update Delivery Status in Supabase
+      await supabase
+        .from('attendance_logs')
+        .update({ whatsapp_status: waStatus, call_status: callStatus })
+        .eq('student_id', student.id)
+        .eq('date', date);
+    }
+
+    return NextResponse.json({ success: true });
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : 'Server Error';
+    return NextResponse.json({ success: false, error: msg }, { status: 500 });
+  }
 }

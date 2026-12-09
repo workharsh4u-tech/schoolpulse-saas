@@ -28,6 +28,10 @@ interface Student {
 
 type WingType = 'ALL' | 'PRE_PRIMARY' | 'PRIMARY' | 'MIDDLE' | 'SENIOR';
 
+function normalizeClass(cls: string): string {
+  return cls.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+}
+
 function getWing(className: string): WingType {
   const c = className.toUpperCase();
   if (c.startsWith('PG') || c.startsWith('NUR') || c.startsWith('LKG') || c.startsWith('UKG')) {
@@ -94,7 +98,12 @@ export default function TeacherAttendancePortal() {
         );
         setClasses(uniqueClasses);
 
-        if (uniqueClasses.length > 0 && !selectedClass) {
+        if (assignedClass) {
+          const matched = uniqueClasses.find(
+            (c) => normalizeClass(c) === normalizeClass(assignedClass)
+          );
+          setSelectedClass(matched || assignedClass);
+        } else if (uniqueClasses.length > 0 && !selectedClass) {
           setSelectedClass(uniqueClasses[0]);
         }
 
@@ -119,7 +128,7 @@ export default function TeacherAttendancePortal() {
       setLoading(false);
     }
     fetchClassesAndStatus();
-  }, [schoolId]);
+  }, [schoolId, assignedClass]);
 
   useEffect(() => {
     if (!selectedClass || !schoolId) return;
@@ -249,7 +258,7 @@ export default function TeacherAttendancePortal() {
             {assignedClass && (
               <div className="flex items-center gap-1.5 text-xs font-bold text-amber-800 bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-lg">
                 <BookOpen className="w-3.5 h-3.5" />
-                <span>My Class: {assignedClass}</span>
+                <span>My Class: {selectedClass || assignedClass}</span>
               </div>
             )}
           </div>
@@ -261,61 +270,65 @@ export default function TeacherAttendancePortal() {
           </button>
         </div>
 
-        <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2">
-          1. School Wing
-        </label>
-        <div className="flex gap-1.5 overflow-x-auto pb-2 mb-4">
-          {wings.map((w) => (
-            <button
-              key={w.id}
-              onClick={() => {
-                setSelectedWing(w.id);
-                const matching =
-                  w.id === 'ALL' ? classes : classes.filter((c) => getWing(c) === w.id);
-                if (matching.length > 0) setSelectedClass(matching[0]);
-              }}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
-                selectedWing === w.id
-                  ? 'bg-slate-800 text-white'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-              }`}
-            >
-              {w.label}
-            </button>
-          ))}
-        </div>
-
-        <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2">
-          2. Select Class ({visibleClasses.length})
-        </label>
-        {visibleClasses.length > 0 ? (
-          <div className="flex gap-2 overflow-x-auto pb-2 mb-4">
-            {visibleClasses.map((cls) => {
-              const isDone = submittedClasses.includes(cls);
-              return (
+        {!assignedClass && (
+          <>
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2">
+              1. School Wing
+            </label>
+            <div className="flex gap-1.5 overflow-x-auto pb-2 mb-4">
+              {wings.map((w) => (
                 <button
-                  key={cls}
-                  onClick={() => setSelectedClass(cls)}
-                  className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition cursor-pointer ${
-                    selectedClass === cls
-                      ? 'bg-[#0f294a] text-white shadow-xs'
-                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                  key={w.id}
+                  onClick={() => {
+                    setSelectedWing(w.id);
+                    const matching =
+                      w.id === 'ALL' ? classes : classes.filter((c) => getWing(c) === w.id);
+                    if (matching.length > 0) setSelectedClass(matching[0]);
+                  }}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
+                    selectedWing === w.id
+                      ? 'bg-slate-800 text-white'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                   }`}
                 >
-                  <span>{cls}</span>
-                  {isDone && (
-                    <span className="w-4 h-4 rounded-full bg-emerald-500 text-white flex items-center justify-center">
-                      <Check className="w-2.5 h-2.5" />
-                    </span>
-                  )}
+                  {w.label}
                 </button>
-              );
-            })}
-          </div>
-        ) : (
-          <p className="text-xs text-slate-500 mb-4 bg-slate-50 p-3 rounded-xl">
-            No classes found in this wing. Upload student records from the Student Directory.
-          </p>
+              ))}
+            </div>
+
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2">
+              2. Select Class ({visibleClasses.length})
+            </label>
+            {visibleClasses.length > 0 ? (
+              <div className="flex gap-2 overflow-x-auto pb-2 mb-4">
+                {visibleClasses.map((cls) => {
+                  const isDone = submittedClasses.includes(cls);
+                  return (
+                    <button
+                      key={cls}
+                      onClick={() => setSelectedClass(cls)}
+                      className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition cursor-pointer ${
+                        selectedClass === cls
+                          ? 'bg-[#0f294a] text-white shadow-xs'
+                          : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                      }`}
+                    >
+                      <span>{cls}</span>
+                      {isDone && (
+                        <span className="w-4 h-4 rounded-full bg-emerald-500 text-white flex items-center justify-center">
+                          <Check className="w-2.5 h-2.5" />
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="text-xs text-slate-500 mb-4 bg-slate-50 p-3 rounded-xl">
+                No classes found in this wing. Upload student records from the Student Directory.
+              </p>
+            )}
+          </>
         )}
 
         <div className="relative">

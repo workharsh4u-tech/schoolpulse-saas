@@ -59,10 +59,25 @@ export default function StudentDirectoryPage() {
     const { data } = await supabase
       .from('students')
       .select('*')
-      .eq('school_id', sid)
-      .order('class_name', { ascending: true });
+      .eq('school_id', sid);
 
-    if (data) setExistingStudents(data);
+    if (data) {
+      const sortedData = [...data].sort((a, b) => {
+        const classCompare = String(a.class_name).localeCompare(
+          String(b.class_name),
+          undefined,
+          { numeric: true, sensitivity: 'base' }
+        );
+        if (classCompare !== 0) return classCompare;
+
+        return String(a.roll_no).localeCompare(
+          String(b.roll_no),
+          undefined,
+          { numeric: true }
+        );
+      });
+      setExistingStudents(sortedData);
+    }
   }
 
   const handleAddSingleStudent = async (e: React.FormEvent) => {

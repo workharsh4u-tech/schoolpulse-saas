@@ -140,11 +140,13 @@ export default function TeacherAttendancePortal() {
         .from('students')
         .select('*')
         .eq('school_id', schoolId)
-        .eq('class_name', selectedClass)
-        .order('roll_no', { ascending: true });
+        .eq('class_name', selectedClass);
 
       if (!error && data) {
-        setStudents(data.map((s) => ({ ...s, status: 'PRESENT' })));
+        const sortedData = [...data].sort((a, b) =>
+          String(a.roll_no).localeCompare(String(b.roll_no), undefined, { numeric: true })
+        );
+        setStudents(sortedData.map((s) => ({ ...s, status: 'PRESENT' })));
       }
       setLoading(false);
     }
